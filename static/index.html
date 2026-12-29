@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF & Image to Word Studio · Lucian UX/UI</title>
+  <link rel="stylesheet" href="/static/tokens.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+</head>
+<body>
+  <div class="ux app-shell">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">W</div>
+        <div>
+          <h1>PDF &amp; Image to Word Studio</h1>
+          <p>Gemini Vision OCR · Bảng gộp ô · Công thức OMML gốc</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <form class="api-box" id="apiKeyForm">
+          <input type="password" id="apiKeyInput" placeholder="Nhập Gemini API Key..." autocomplete="off" />
+          <button type="submit" class="btn-pill" id="saveKeyBtn">Lưu Key</button>
+        </form>
+
+        <!-- Lucian UX/UI Prompt #021 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#021 -->
+        <div class="u021-wrap" title="Chuyển giao diện Sáng / Tối">
+          <div class="u021" id="themeSwitchRoot">
+            <button class="u021-sw" id="themeSwitchBtn" type="button" role="switch" aria-checked="false" aria-label="Chuyển chế độ Sáng/Tối">
+              <span class="u021-halo" aria-hidden="true"><i></i><i></i></span>
+              <span class="u021-stars" aria-hidden="true">
+                <i style="left:30px;top:20px"></i>
+                <i style="left:58px;top:56px;animation-delay:-.6s;width:3px;height:3px"></i>
+                <i style="left:86px;top:26px;animation-delay:-1.2s"></i>
+                <i style="left:44px;top:72px;animation-delay:-1.8s;width:3px;height:3px"></i>
+              </span>
+              <span class="u021-clouds" aria-hidden="true"><i></i><i></i></span>
+              <span class="u021-knob" aria-hidden="true"><span class="u021-moon"><i></i><i></i><i></i></span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace-grid">
+      <!-- Left Column: Input, Options, Progress -->
+      <section class="left-col">
+        <div class="card">
+          <!-- Lucian UX/UI Prompt #039 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#039 -->
+          <div class="u039" id="modeTabsRoot">
+            <div class="u039-tabs" role="tablist" aria-label="Chế độ chuyển đổi">
+              <span class="u039-pill" aria-hidden="true"></span>
+              <button class="u039-tab" type="button" role="tab" aria-selected="true" data-tab="pdf">PDF sang Word</button>
+              <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="images">Ảnh sang Word</button>
+            </div>
+          </div>
+
+          <!-- Lucian UX/UI Prompt #032 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#032 -->
+          <div class="u032" id="dropzoneRoot">
+            <button class="u032-zone" id="dropzoneBtn" type="button">
+              <svg class="u032-dash" aria-hidden="true"><rect width="100%" height="100%" rx="21"/></svg>
+              <span class="u032-orb" aria-hidden="true">
+                <svg viewBox="0 0 28 28"><path d="M8.5 20.5H7a5 5 0 0 1-.6-10 7 7 0 0 1 13.4-1.6A5.5 5.5 0 0 1 21 20.5h-1.5M14 13v10M10.5 16.5L14 13l3.5 3.5"/></svg>
+              </span>
+              <b id="dropTitle">Kéo thả file PDF hoặc <em>chọn từ máy</em></b>
+              <small id="dropSubtitle">Hỗ trợ PDF nhiều trang · Tự động bỏ watermark eOffice</small>
+            </button>
+            <input class="u032-file" id="fileInput" type="file" accept=".pdf" tabindex="-1" aria-hidden="true" />
+            <ul class="u032-list" id="fileList" aria-live="polite"></ul>
+            <div class="thumb-strip" id="thumbStrip" hidden></div>
+          </div>
+        </div>
+
+        <!-- Settings & Convert CTA -->
+        <div class="card">
+          <h2 class="card-title">
+            <span>Cấu hình trích xuất</span>
+            <button type="button" class="btn-ghost" id="pasteBtn" title="Dán ảnh từ Clipboard (Ctrl+V)">Dán ảnh (Ctrl+V)</button>
+          </h2>
+          <div class="field-grid">
+            <div class="field">
+              <label for="promptMode">Loại tài liệu (Prompt)</label>
+              <select id="promptMode">
+                <option value="auto">Tự động (Đa năng)</option>
+                <option value="admin_vn" selected>Văn bản hành chính VN</option>
+                <option value="academic_math">Toán học &amp; LaTeX</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="modelSelect">Mô hình Gemini</label>
+              <select id="modelSelect">
+                <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Nhanh, Khuyên dùng)</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash (Cân bằng)</option>
+                <option value="gemini-3.5-pro">gemini-3.5-pro (Chính xác cao)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-grid" style="margin-top:10px;">
+            <div class="field" id="chunkSizeField">
+              <label for="chunkSize">Số trang / lượt xử lý</label>
+              <input type="number" id="chunkSize" min="1" max="10" value="3" />
+            </div>
+            <div class="field">
+              <label for="customInstruction">Ghi chú thêm (tùy chọn)</label>
+              <input type="text" id="customInstruction" placeholder="VD: Bỏ mục lục, giữ số liệu..." style="padding:9px 12px;border:0;border-radius:14px;background:var(--ux-surface-2);color:var(--ux-ink);box-shadow:0 0 0 1px var(--ux-line);font-size:13px;" />
+            </div>
+          </div>
+
+          <button type="button" class="primary-cta" id="convertBtn" disabled>Bắt đầu chuyển đổi</button>
+        </div>
+
+        <!-- Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083 -->
+        <div class="u083" id="progressPanel">
+          <div class="u083-h">
+            <span>
+              <b id="jobTitle">Sẵn sàng xử lý</b>
+              <small id="jobSub">Tải file lên để bắt đầu</small>
+            </span>
+            <span class="u083-pill" id="jobPill" role="status" aria-live="polite" style="--c:var(--ux-ink-3)">Chờ</span>
+          </div>
+          <div class="u083-trk" role="progressbar" aria-label="Tiến độ chuyển đổi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="u083-seg a" aria-hidden="true"></span>
+            <span class="u083-seg b" aria-hidden="true"></span>
+            <span class="u083-fill" id="progressFill" aria-hidden="true"></span>
+          </div>
+          <div class="u083-meta">
+            <span id="progressMsg">Chưa có tác vụ</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <ol class="u083-log" id="progressLog" aria-label="Nhật ký xử lý"></ol>
+        </div>
+      </section>
+
+      <!-- Right Column: Preview, Editor & Export -->
+      <section class="right-col">
+        <div class="card">
+          <div class="preview-header">
+            <h2 class="card-title" style="margin:0;">Kết quả trích xuất &amp; Xem trước</h2>
+            <div class="preview-actions">
+              <button type="button" class="btn-ghost" id="toggleViewBtn">Chế độ: Xem trước</button>
+              <button type="button" class="btn-ghost" id="copyTextBtn">Sao chép Markdown</button>
+            </div>
+          </div>
+
+          <div class="preview-body" id="previewBody">
+            <p style="color:var(--ux-ink-3);margin:0;">Nội dung văn bản, bảng biểu và công thức toán học sau khi chuyển đổi sẽ hiển thị tại đây để bạn kiểm tra hoặc chỉnh sửa trước khi tải file <code>.docx</code>.</p>
+          </div>
+          <textarea class="raw-editor" id="rawEditor" hidden placeholder="Nội dung Markdown / HTML table..."></textarea>
+
+          <div class="export-bar">
+            <label class="check-row" id="includeImagesWrap" hidden>
+              <input type="checkbox" id="includeImagesCheck" checked />
+              <span>Đính kèm ảnh gốc vào đầu file Word</span>
+            </label>
+            <span style="font-size:12.5px;color:var(--ux-ink-3);" id="exportHint">Hỗ trợ bảng gộp ô &amp; công thức Word OMML</span>
+
+            <!-- Lucian UX/UI Prompt #004 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#004 -->
+            <div class="u004" id="exportBtnRoot" data-state="idle">
+              <button class="u004-btn" id="exportDocxBtn" type="button" disabled>
+                <span class="u004-track" aria-hidden="true"><span class="u004-bar"></span></span>
+                <span class="u004-idle" aria-hidden="true">
+                  <span class="u004-arw"><svg viewBox="0 0 24 24"><path d="M12 4.5v11M7 11l5 5 5-5M5 19.5h14"/></svg></span>
+                  <b>Tải file Word</b><small>.docx</small>
+                </span>
+                <span class="u004-run" aria-hidden="true"><span>Đang tạo .docx...</span></span>
+                <span class="u004-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4"/></svg><span>Đã tải xong!</span></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Lucian UX/UI Prompt #070 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#070 -->
+  <div class="u070-zone" id="toastZone" role="region" aria-label="Thông báo"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

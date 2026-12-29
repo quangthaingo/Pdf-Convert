@@ -40,7 +40,7 @@ ADMIN_LAYOUT_RULES = """
    - Cơ quan chủ quản: chữ IN HOA, thường (KHÔNG đậm).
    - Cơ quan ban hành: chữ IN HOA, in đậm `<b>...</b>`.
    - Quốc hiệu (`CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM`) và Tiêu ngữ (`Độc lập - Tự do - Hạnh phúc`): in đậm `<b>...</b>`.
-   - `Số: ...` và `V/v: ...`: chữ thường (không đậm, không nghiêng), giữ đúng nguyên văn.
+   - `Số: ...` và `V/v: ...`: chữ thường (không đậm, không nghiêng). **TUYỆT ĐỐI KHÔNG** chèn `<br>` ngắt dòng thủ công bên trong nội dung `V/v ...` (viết liền 1 dòng để Word tự xuống dòng đẹp). Nếu số văn bản hoặc ngày đang để trống, giữ nguyên khoảng trắng giữa `Số:` và `/` hoặc giữa `ngày` và `tháng`.
    - Địa danh, ngày tháng năm: in nghiêng `<i>...</i>` (không đậm).
    - Nếu là văn bản có tên loại riêng (QUYẾT ĐỊNH, THÔNG BÁO, BÁO CÁO, TỜ TRÌNH, PHỤ LỤC) thì hàng 2 cột trái chỉ ghi `Số: ...`, còn tên loại văn bản đặt bên dưới bảng bằng `# TÊN LOẠI VĂN BẢN` và trích yếu ở dòng ngay dưới bằng `**...**`.
 

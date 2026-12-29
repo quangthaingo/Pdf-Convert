@@ -317,24 +317,67 @@ def _render_styled_line(
         )
 
 
+def _set_table_fixed_widths(table, col_widths_mm: tuple[float, ...]) -> None:
+    """Force fixed table layout and explicit tblGrid/tblW so Word honors exact column widths."""
+    tbl = table._tbl
+    tblPr = tbl.tblPr
+    total_dxa = sum(int(round(w * 56.6929)) for w in col_widths_mm)
+
+    tblW = tblPr.find(qn("w:tblW"))
+    if tblW is None:
+        tblW = OxmlElement("w:tblW")
+        tblPr.append(tblW)
+    tblW.set(qn("w:w"), str(total_dxa))
+    tblW.set(qn("w:type"), "dxa")
+
+    tblLayout = tblPr.find(qn("w:tblLayout"))
+    if tblLayout is None:
+        tblLayout = OxmlElement("w:tblLayout")
+        tblPr.append(tblLayout)
+    tblLayout.set(qn("w:type"), "fixed")
+
+    old_grid = tbl.find(qn("w:tblGrid"))
+    if old_grid is not None:
+        tbl.remove(old_grid)
+    new_grid = OxmlElement("w:tblGrid")
+    for w_mm in col_widths_mm:
+        gc = OxmlElement("w:gridCol")
+        gc.set(qn("w:w"), str(int(round(w_mm * 56.6929))))
+        new_grid.append(gc)
+    tblPr.addnext(new_grid)
+
+
 def _add_centered_rule(cell, indent_mm: float = 18.0, space_after_pt: float = 4.0) -> None:
-    """Add a crisp centered horizontal divider line inside a header cell."""
+    """Add a tight, crisp centered horizontal divider line directly under header text."""
     p = cell.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.left_indent = Mm(indent_mm)
     p.paragraph_format.right_indent = Mm(indent_mm)
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(space_after_pt)
-    p.paragraph_format.line_spacing = 1.0
+    pPr = p._p.get_or_add_pPr()
+    spacing = pPr.find(qn("w:spacing"))
+    if spacing is None:
+        spacing = OxmlElement("w:spacing")
+        pPr.append(spacing)
+    spacing.set(qn("w:line"), "60")  # 3pt exact height so the line sits snugly under text
+    spacing.set(qn("w:lineRule"), "exact")
     r = p.add_run("")
     _set_run_font(r, "Times New Roman", 2)
-    pPr = p._p.get_or_add_pPr()
     pBdr = parse_xml(
         f'<w:pBdr {nsdecls("w")}>'
-        '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>'
+        '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>'
         "</w:pBdr>"
     )
     pPr.append(pBdr)
+
+
+def _normalize_header_blank_spaces(text: str) -> str:
+    """Preserve blank fill-in spaces in 'Số:       /VNPT...' and 'ngày      tháng ...'."""
+    text = re.sub(r"\b(Số\s*:)\s*(/)", r"\1        \2", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(ngày)\s+(tháng)\b", r"\1      \2", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(tháng)\s+(năm)\b", r"\1      \2", text, flags=re.IGNORECASE)
+    return text
 
 
 def _add_page_number_footer(section) -> None:
@@ -372,7 +415,7 @@ def _add_page_number_footer(section) -> None:
 
 
 def _render_header_nd30(doc: Document, table_tag: Tag) -> None:
-    """Render VNPT / ND30 2-column administrative header with centered horizontal divider rules."""
+    """Render VNPT / ND30 2-column administrative header with exact fixed widths and tight rules."""
     tr_tags = table_tag.find_all("tr")
     if not tr_tags:
         return
@@ -403,7 +446,7 @@ def _render_header_nd30(doc: Document, table_tag: Tag) -> None:
                 txt = "".join(s[0] for s in line).strip()
                 if not txt:
                     continue
-                if re.match(r"^(Số\s*:|V/v\s*:)", txt, re.IGNORECASE):
+                if re.match(r"^(Số\s*:|V/v\b)", txt, re.IGNORECASE):
                     in_bot = True
                 (bot_left if in_bot else top_left).append(line)
         if len(cells) >= 2:
@@ -417,6 +460,23 @@ def _render_header_nd30(doc: Document, table_tag: Tag) -> None:
                     in_bot = True
                 (bot_right if in_bot else top_right).append(line)
 
+    # Merge multi-line V/v lines into a single smooth paragraph so Word wraps naturally without orphan words
+    merged_bot_left: list[list[tuple[str, bool, bool, bool]]] = []
+    in_vv = False
+    for line in bot_left:
+        if not line:
+            continue
+        txt = "".join(s[0] for s in line).strip()
+        if re.match(r"^V/v\b", txt, re.IGNORECASE):
+            in_vv = True
+            merged_bot_left.append(list(line))
+        elif in_vv and merged_bot_left:
+            merged_bot_left[-1].append((" ", False, False, False))
+            merged_bot_left[-1].extend(line)
+        else:
+            merged_bot_left.append(list(line))
+    bot_left = merged_bot_left
+
     has_bot = bool(bot_left or bot_right)
     num_rows = 2 if has_bot else 1
     word_table = doc.add_table(rows=num_rows, cols=2)
@@ -424,50 +484,59 @@ def _render_header_nd30(doc: Document, table_tag: Tag) -> None:
     word_table.autofit = False
     _remove_table_borders(word_table)
 
-    col_widths = (70.0, 90.0)  # Total 160mm (A4 210 - L30 - R20)
+    # Left 64mm, Right 98mm (Total 162mm) — guarantees 1-line Quốc hiệu matching VNPT Word templates
+    col_widths = (64.0, 98.0)
+    _set_table_fixed_widths(word_table, col_widths)
 
-    # Row 0: Issuing Agency (Left) & Quốc hiệu / Tiêu ngữ (Right)
+    # Row 0: Issuing Agency (Left, 12pt) & Quốc hiệu (12pt Bold) / Tiêu ngữ (13pt Bold) (Right)
     for c_idx, lines_data in enumerate((top_left, top_right)):
         w_cell = word_table.cell(0, c_idx)
         _set_cell_width(w_cell, col_widths[c_idx])
         w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
-        _set_cell_margins(w_cell, top=0, bottom=0, left=40, right=40)
+        _set_cell_margins(w_cell, top=0, bottom=0, left=20, right=20)
 
         non_empty = [ln for ln in lines_data if ln]
         for l_idx, segs in enumerate(non_empty):
             p = w_cell.paragraphs[0] if l_idx == 0 else w_cell.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.space_before = Pt(0)
-            p.paragraph_format.space_after = Pt(1.5)
-            p.paragraph_format.line_spacing = 1.08
-            _render_styled_line(p, segs, font_size=13)
+            p.paragraph_format.space_after = Pt(1)
+            p.paragraph_format.line_spacing = 1.05
+            line_txt = "".join(s[0] for s in segs).strip()
+            if c_idx == 1 and re.search(r"Độc\s+lập", line_txt, re.IGNORECASE):
+                _render_styled_line(p, segs, font_size=13, force_bold=True)
+            elif c_idx == 1 and re.search(r"CỘNG\s+H[ÒO]A", line_txt, re.IGNORECASE):
+                _render_styled_line(p, segs, font_size=12, force_bold=True)
+            else:
+                _render_styled_line(p, segs, font_size=12)
 
-        # Centered horizontal divider under agency name and under Tiêu ngữ
+        # Centered horizontal divider snugly under agency name (~32mm) and under Tiêu ngữ (~54mm)
         if non_empty:
-            _add_centered_rule(w_cell, indent_mm=18.0 if c_idx == 0 else 20.0, space_after_pt=4.0)
+            _add_centered_rule(w_cell, indent_mm=16.0 if c_idx == 0 else 22.0, space_after_pt=4.0)
 
-    # Row 1: Số / V/v (Left) & Địa danh, ngày tháng năm (Right)
+    # Row 1: Số (13pt) & V/v (12pt) (Left) | Địa danh, ngày tháng năm (13pt Italic) (Right)
     if has_bot:
         for c_idx, lines_data in enumerate((bot_left, bot_right)):
             w_cell = word_table.cell(1, c_idx)
             _set_cell_width(w_cell, col_widths[c_idx])
             w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
-            _set_cell_margins(w_cell, top=20, bottom=0, left=40, right=40)
+            _set_cell_margins(w_cell, top=20, bottom=0, left=20, right=20)
 
             non_empty = [ln for ln in lines_data if ln]
             for l_idx, segs in enumerate(non_empty):
                 p = w_cell.paragraphs[0] if l_idx == 0 else w_cell.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.paragraph_format.space_before = Pt(2 if l_idx == 0 else 1)
+                p.paragraph_format.space_before = Pt(2 if l_idx == 0 else 2)
                 p.paragraph_format.space_after = Pt(2)
                 p.paragraph_format.line_spacing = 1.12
-                line_txt = "".join(s[0] for s in segs).strip()
-                if c_idx == 0 and re.match(r"^V/v\s*:", line_txt, re.IGNORECASE):
-                    _render_styled_line(p, segs, font_size=12.5)
+                norm_segs = [(_normalize_header_blank_spaces(t), b, it, u) for t, b, it, u in segs]
+                line_txt = "".join(s[0] for s in norm_segs).strip()
+                if c_idx == 0 and re.match(r"^V/v\b", line_txt, re.IGNORECASE):
+                    _render_styled_line(p, norm_segs, font_size=12)
                 elif c_idx == 1:
-                    _render_styled_line(p, segs, font_size=13, force_italic=True)
+                    _render_styled_line(p, norm_segs, font_size=13, force_italic=True)
                 else:
-                    _render_styled_line(p, segs, font_size=13)
+                    _render_styled_line(p, norm_segs, font_size=13)
 
     spacer = doc.add_paragraph()
     spacer.paragraph_format.space_before = Pt(0)
@@ -485,7 +554,8 @@ def _render_sign_nd30(doc: Document, table_tag: Tag) -> None:
     word_table.autofit = False
     _remove_table_borders(word_table)
 
-    col_widths = (90.0, 70.0)  # Wider left column for Nơi nhận per VNPT templates
+    col_widths = (90.0, 72.0)  # Wider left column for Nơi nhận per VNPT templates
+    _set_table_fixed_widths(word_table, col_widths)
 
     for r_idx, tr in enumerate(tr_tags):
         cells = tr.find_all(["td", "th"])

@@ -75,54 +75,146 @@ def _set_cell_margins(cell, top=60, bottom=60, left=100, right=100) -> None:
     tcPr.append(tcMar)
 
 
-def _add_run_styled(paragraph, text: str, bold: bool = False, italic: bool = False, font_size: int = 13):
+def _set_cell_width(cell, width_mm: float) -> None:
+    cell.width = Mm(width_mm)
+    tcPr = cell._tc.get_or_add_tcPr()
+    tcW = tcPr.find(qn("w:tcW"))
+    if tcW is None:
+        tcW = OxmlElement("w:tcW")
+        tcPr.append(tcW)
+    tcW.set(qn("w:w"), str(int(round(width_mm * 56.6929))))
+    tcW.set(qn("w:type"), "dxa")
+
+
+def _set_run_font(run, font_name: str = "Times New Roman", font_size: float = 13) -> None:
+    run.font.name = font_name
+    run.font.size = Pt(font_size)
+    rPr = run._r.get_or_add_rPr()
+    rFonts = rPr.find(qn("w:rFonts"))
+    if rFonts is None:
+        rFonts = OxmlElement("w:rFonts")
+        rPr.insert(0, rFonts)
+    rFonts.set(qn("w:ascii"), font_name)
+    rFonts.set(qn("w:hAnsi"), font_name)
+    rFonts.set(qn("w:cs"), font_name)
+
+
+def _add_run_styled(
+    paragraph,
+    text: str,
+    bold: bool = False,
+    italic: bool = False,
+    underline: bool = False,
+    font_size: float = 13,
+):
     run = paragraph.add_run(text)
     run.bold = bold
     run.italic = italic
-    run.font.name = "Times New Roman"
-    run.font.size = Pt(font_size)
+    run.underline = underline
+    _set_run_font(run, "Times New Roman", font_size)
     return run
 
 
-def add_inline_content(paragraph, text: str, base_bold: bool = False, base_italic: bool = False, font_size: int = 13) -> None:
-    """Parse inline **bold**, *italic*, `code`, and $latex$ math into a Word paragraph."""
-    # Tokenize math ($...$), bold (**...**), italic (*...*)
-    token_pattern = re.compile(
-        r"(\$(?!\$)[^$\n]+?\$|\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|`[^`\n]+?`)"
-    )
+_INLINE_TOKEN_RE = re.compile(
+    r"("
+    r"\$(?!\$)[^$\n]+?\$"
+    r"|<(u|b|strong|i|em)>(.*?)</\2>"
+    r"|\*\*\*[^*\n]+?\*\*\*"
+    r"|\*\*[^*\n]+?\*\*"
+    r"|\*[^*\n]+?\*"
+    r"|`[^`\n]+?`"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def add_inline_content(
+    paragraph,
+    text: str,
+    base_bold: bool = False,
+    base_italic: bool = False,
+    base_underline: bool = False,
+    font_size: float = 13,
+) -> None:
+    """Parse inline **bold**, *italic*, ***bold+italic***, <u>/<b>/<i>, `code`, and $latex$ math."""
     pos = 0
-    for match in token_pattern.finditer(text):
+    for match in _INLINE_TOKEN_RE.finditer(text):
         if match.start() > pos:
-            _add_run_styled(paragraph, text[pos:match.start()], base_bold, base_italic, font_size)
+            _add_run_styled(
+                paragraph,
+                text[pos:match.start()],
+                bold=base_bold,
+                italic=base_italic,
+                underline=base_underline,
+                font_size=font_size,
+            )
 
         tok = match.group(0)
+        html_tag = match.group(2)
+        html_inner = match.group(3)
+
         if tok.startswith("$") and tok.endswith("$"):
             latex_expr = tok[1:-1]
             omml = latex_to_omml_element(latex_expr)
             if omml is not None:
                 paragraph._p.append(omml)
             else:
-                _add_run_styled(paragraph, tok, base_bold, True, font_size)
+                _add_run_styled(paragraph, tok, base_bold, True, base_underline, font_size)
+        elif html_tag is not None:
+            t_low = html_tag.lower()
+            add_inline_content(
+                paragraph,
+                html_inner,
+                base_bold=base_bold or t_low in ("b", "strong"),
+                base_italic=base_italic or t_low in ("i", "em"),
+                base_underline=base_underline or t_low == "u",
+                font_size=font_size,
+            )
+        elif tok.startswith("***") and tok.endswith("***"):
+            add_inline_content(paragraph, tok[3:-3], True, True, base_underline, font_size)
         elif tok.startswith("**") and tok.endswith("**"):
-            _add_run_styled(paragraph, tok[2:-2], True, base_italic, font_size)
+            add_inline_content(paragraph, tok[2:-2], True, base_italic, base_underline, font_size)
         elif tok.startswith("*") and tok.endswith("*"):
-            _add_run_styled(paragraph, tok[1:-1], base_bold, True, font_size)
+            add_inline_content(paragraph, tok[1:-1], base_bold, True, base_underline, font_size)
         elif tok.startswith("`") and tok.endswith("`"):
             run = paragraph.add_run(tok[1:-1])
-            run.font.name = "Consolas"
-            run.font.size = Pt(max(font_size - 1, 10))
+            run.bold = base_bold
+            run.italic = base_italic
+            run.underline = base_underline
+            _set_run_font(run, "Consolas", max(font_size - 1, 10))
         pos = match.end()
 
     if pos < len(text):
-        _add_run_styled(paragraph, text[pos:], base_bold, base_italic, font_size)
+        _add_run_styled(
+            paragraph,
+            text[pos:],
+            bold=base_bold,
+            italic=base_italic,
+            underline=base_underline,
+            font_size=font_size,
+        )
 
 
-def _render_html_cell_into_paragraph(paragraph, node, bold: bool = False, italic: bool = False, font_size: int = 11) -> None:
-    """Recursively render HTML inline tags (<b>, <i>, <br>, text) into a Word paragraph."""
+def _render_html_cell_into_paragraph(
+    paragraph,
+    node,
+    bold: bool = False,
+    italic: bool = False,
+    underline: bool = False,
+    font_size: float = 12,
+) -> None:
+    """Recursively render HTML inline tags (<b>, <i>, <u>, <br>, text) into a Word paragraph."""
     if isinstance(node, NavigableString):
         txt = str(node)
         if txt:
-            add_inline_content(paragraph, txt, base_bold=bold, base_italic=italic, font_size=font_size)
+            add_inline_content(
+                paragraph,
+                txt,
+                base_bold=bold,
+                base_italic=italic,
+                base_underline=underline,
+                font_size=font_size,
+            )
         return
 
     if not isinstance(node, Tag):
@@ -135,19 +227,124 @@ def _render_html_cell_into_paragraph(paragraph, node, bold: bool = False, italic
 
     is_bold = bold or tag in ("b", "strong")
     is_italic = italic or tag in ("i", "em")
+    is_underline = underline or tag == "u"
 
     for child in node.children:
-        _render_html_cell_into_paragraph(paragraph, child, is_bold, is_italic, font_size)
+        _render_html_cell_into_paragraph(
+            paragraph, child, is_bold, is_italic, is_underline, font_size
+        )
 
 
-def _add_page_number_header(section) -> None:
-    """Add centered page numbering in the top header starting from page 2 (ND30/2020)."""
-    section.different_first_page_header_footer = True
-    header = section.header
-    p = header.paragraphs[0]
+def _extract_styled_lines(cell_tag: Tag) -> list[list[tuple[str, bool, bool, bool]]]:
+    """Flatten an HTML cell into logical lines of (text, bold, italic, underline) segments."""
+    lines: list[list[tuple[str, bool, bool, bool]]] = [[]]
+
+    def _walk(node, b: bool, it: bool, u: bool) -> None:
+        if isinstance(node, NavigableString):
+            txt = str(node).replace("\r\n", "\n").replace("\r", "\n")
+            if not txt:
+                return
+            parts = txt.split("\n")
+            for idx, part in enumerate(parts):
+                if idx > 0:
+                    lines.append([])
+                if part:
+                    lines[-1].append((part, b, it, u))
+            return
+
+        if not isinstance(node, Tag):
+            return
+
+        tag = node.name.lower()
+        if tag == "br":
+            lines.append([])
+            return
+
+        is_block = tag in ("p", "div", "li")
+        if is_block and lines[-1]:
+            lines.append([])
+
+        nb = b or tag in ("b", "strong")
+        ni = it or tag in ("i", "em")
+        nu = u or tag == "u"
+
+        for child in node.children:
+            _walk(child, nb, ni, nu)
+
+        if is_block:
+            lines.append([])
+
+    _walk(cell_tag, False, False, False)
+
+    # Clean whitespace per line while preserving intentional empty lines (e.g. signature gap)
+    cleaned: list[list[tuple[str, bool, bool, bool]]] = []
+    for segs in lines:
+        raw = "".join(s[0] for s in segs)
+        if not raw.strip():
+            cleaned.append([])
+        else:
+            # Trim leading whitespace on first segment and trailing whitespace on last segment
+            norm = list(segs)
+            t0, b0, i0, u0 = norm[0]
+            norm[0] = (t0.lstrip(), b0, i0, u0)
+            tl, bl, il, ul = norm[-1]
+            norm[-1] = (tl.rstrip(), bl, il, ul)
+            cleaned.append([s for s in norm if s[0]])
+
+    # Strip leading/trailing completely empty lines
+    while cleaned and not cleaned[0]:
+        cleaned.pop(0)
+    while cleaned and not cleaned[-1]:
+        cleaned.pop()
+    return cleaned
+
+
+def _render_styled_line(
+    paragraph,
+    segs: list[tuple[str, bool, bool, bool]],
+    font_size: float = 13,
+    force_bold: Optional[bool] = None,
+    force_italic: Optional[bool] = None,
+) -> None:
+    for txt, b, it, u in segs:
+        add_inline_content(
+            paragraph,
+            txt,
+            base_bold=b if force_bold is None else force_bold,
+            base_italic=it if force_italic is None else force_italic,
+            base_underline=u,
+            font_size=font_size,
+        )
+
+
+def _add_centered_rule(cell, indent_mm: float = 18.0, space_after_pt: float = 4.0) -> None:
+    """Add a crisp centered horizontal divider line inside a header cell."""
+    p = cell.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.left_indent = Mm(indent_mm)
+    p.paragraph_format.right_indent = Mm(indent_mm)
     p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(4)
+    p.paragraph_format.space_after = Pt(space_after_pt)
+    p.paragraph_format.line_spacing = 1.0
+    r = p.add_run("")
+    _set_run_font(r, "Times New Roman", 2)
+    pPr = p._p.get_or_add_pPr()
+    pBdr = parse_xml(
+        f'<w:pBdr {nsdecls("w")}>'
+        '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>'
+        "</w:pBdr>"
+    )
+    pPr.append(pBdr)
+
+
+def _add_page_number_footer(section) -> None:
+    """Add centered page numbering in the footer starting from page 2 (VNPT standard)."""
+    section.different_first_page_header_footer = True
+    footer = section.footer
+    p = footer.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(2)
+    p.paragraph_format.space_after = Pt(0)
 
     run_begin = p.add_run()
     fld_begin = OxmlElement("w:fldChar")
@@ -166,8 +363,7 @@ def _add_page_number_header(section) -> None:
     run_sep._r.append(fld_sep)
 
     run_num = p.add_run("2")
-    run_num.font.name = "Times New Roman"
-    run_num.font.size = Pt(13)
+    _set_run_font(run_num, "Times New Roman", 12)
 
     run_end = p.add_run()
     fld_end = OxmlElement("w:fldChar")
@@ -175,45 +371,195 @@ def _add_page_number_header(section) -> None:
     run_end._r.append(fld_end)
 
 
-def _render_layout_2col(doc: Document, table_tag: Tag) -> None:
-    """Render a borderless 2-column ND30/QD255 administrative header or signature block."""
-    rows = table_tag.find_all("tr")
-    if not rows:
+def _render_header_nd30(doc: Document, table_tag: Tag) -> None:
+    """Render VNPT / ND30 2-column administrative header with centered horizontal divider rules."""
+    tr_tags = table_tag.find_all("tr")
+    if not tr_tags:
         return
 
-    classes = table_tag.get("class") or []
-    raw_text = table_tag.get_text(" ", strip=True).upper()
-    is_header_nd30 = "header-nd30" in classes or ("CỘNG HÒA XÃ HỘI" in raw_text or "ĐỘC LẬP" in raw_text)
+    # Normalize into top row (agency / national motto) and optional bottom row (Số/V/v / date)
+    top_left: list[list[tuple[str, bool, bool, bool]]] = []
+    top_right: list[list[tuple[str, bool, bool, bool]]] = []
+    bot_left: list[list[tuple[str, bool, bool, bool]]] = []
+    bot_right: list[list[tuple[str, bool, bool, bool]]] = []
 
-    word_table = doc.add_table(rows=len(rows), cols=2)
+    if len(tr_tags) >= 2:
+        c_top = tr_tags[0].find_all(["td", "th"])
+        c_bot = tr_tags[1].find_all(["td", "th"])
+        if len(c_top) >= 1:
+            top_left = _extract_styled_lines(c_top[0])
+        if len(c_top) >= 2:
+            top_right = _extract_styled_lines(c_top[1])
+        if len(c_bot) >= 1:
+            bot_left = _extract_styled_lines(c_bot[0])
+        if len(c_bot) >= 2:
+            bot_right = _extract_styled_lines(c_bot[1])
+    else:
+        cells = tr_tags[0].find_all(["td", "th"])
+        if len(cells) >= 1:
+            left_lines = _extract_styled_lines(cells[0])
+            in_bot = False
+            for line in left_lines:
+                txt = "".join(s[0] for s in line).strip()
+                if not txt:
+                    continue
+                if re.match(r"^(Số\s*:|V/v\s*:)", txt, re.IGNORECASE):
+                    in_bot = True
+                (bot_left if in_bot else top_left).append(line)
+        if len(cells) >= 2:
+            right_lines = _extract_styled_lines(cells[1])
+            in_bot = False
+            for line in right_lines:
+                txt = "".join(s[0] for s in line).strip()
+                if not txt:
+                    continue
+                if re.search(r"ngày\s+.*tháng|năm\s+20\d\d", txt, re.IGNORECASE):
+                    in_bot = True
+                (bot_right if in_bot else top_right).append(line)
+
+    has_bot = bool(bot_left or bot_right)
+    num_rows = 2 if has_bot else 1
+    word_table = doc.add_table(rows=num_rows, cols=2)
     word_table.alignment = WD_TABLE_ALIGNMENT.CENTER
     word_table.autofit = False
     _remove_table_borders(word_table)
 
-    col_widths = (Mm(68), Mm(97)) if is_header_nd30 else (Mm(82), Mm(83))
+    col_widths = (70.0, 90.0)  # Total 160mm (A4 210 - L30 - R20)
 
-    for r_idx, tr in enumerate(rows):
-        cells = tr.find_all(["td", "th"])
-        for c_idx in range(min(2, len(cells))):
-            w_cell = word_table.cell(r_idx, c_idx)
-            w_cell.width = col_widths[c_idx]
-            w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
-            _set_cell_margins(w_cell, top=20, bottom=20, left=30, right=30)
-            p = w_cell.paragraphs[0]
+    # Row 0: Issuing Agency (Left) & Quốc hiệu / Tiêu ngữ (Right)
+    for c_idx, lines_data in enumerate((top_left, top_right)):
+        w_cell = word_table.cell(0, c_idx)
+        _set_cell_width(w_cell, col_widths[c_idx])
+        w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+        _set_cell_margins(w_cell, top=0, bottom=0, left=40, right=40)
+
+        non_empty = [ln for ln in lines_data if ln]
+        for l_idx, segs in enumerate(non_empty):
+            p = w_cell.paragraphs[0] if l_idx == 0 else w_cell.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.space_before = Pt(0)
-            p.paragraph_format.space_after = Pt(2)
-            p.paragraph_format.line_spacing = 1.15
-            if is_header_nd30:
+            p.paragraph_format.space_after = Pt(1.5)
+            p.paragraph_format.line_spacing = 1.08
+            _render_styled_line(p, segs, font_size=13)
+
+        # Centered horizontal divider under agency name and under Tiêu ngữ
+        if non_empty:
+            _add_centered_rule(w_cell, indent_mm=18.0 if c_idx == 0 else 20.0, space_after_pt=4.0)
+
+    # Row 1: Số / V/v (Left) & Địa danh, ngày tháng năm (Right)
+    if has_bot:
+        for c_idx, lines_data in enumerate((bot_left, bot_right)):
+            w_cell = word_table.cell(1, c_idx)
+            _set_cell_width(w_cell, col_widths[c_idx])
+            w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+            _set_cell_margins(w_cell, top=20, bottom=0, left=40, right=40)
+
+            non_empty = [ln for ln in lines_data if ln]
+            for l_idx, segs in enumerate(non_empty):
+                p = w_cell.paragraphs[0] if l_idx == 0 else w_cell.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                font_sz = 13
-            else:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx == 1 else WD_ALIGN_PARAGRAPH.LEFT
-                font_sz = 13 if c_idx == 1 else 12
-            _render_html_cell_into_paragraph(p, cells[c_idx], font_size=font_sz)
+                p.paragraph_format.space_before = Pt(2 if l_idx == 0 else 1)
+                p.paragraph_format.space_after = Pt(2)
+                p.paragraph_format.line_spacing = 1.12
+                line_txt = "".join(s[0] for s in segs).strip()
+                if c_idx == 0 and re.match(r"^V/v\s*:", line_txt, re.IGNORECASE):
+                    _render_styled_line(p, segs, font_size=12.5)
+                elif c_idx == 1:
+                    _render_styled_line(p, segs, font_size=13, force_italic=True)
+                else:
+                    _render_styled_line(p, segs, font_size=13)
 
     spacer = doc.add_paragraph()
     spacer.paragraph_format.space_before = Pt(0)
-    spacer.paragraph_format.space_after = Pt(6)
+    spacer.paragraph_format.space_after = Pt(4)
+
+
+def _render_sign_nd30(doc: Document, table_tag: Tag) -> None:
+    """Render VNPT / ND30 2-column Nơi nhận (left) and Signature block (right)."""
+    tr_tags = table_tag.find_all("tr")
+    if not tr_tags:
+        return
+
+    word_table = doc.add_table(rows=len(tr_tags), cols=2)
+    word_table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    word_table.autofit = False
+    _remove_table_borders(word_table)
+
+    col_widths = (90.0, 70.0)  # Wider left column for Nơi nhận per VNPT templates
+
+    for r_idx, tr in enumerate(tr_tags):
+        cells = tr.find_all(["td", "th"])
+        for c_idx in range(min(2, len(cells))):
+            w_cell = word_table.cell(r_idx, c_idx)
+            _set_cell_width(w_cell, col_widths[c_idx])
+            w_cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+            _set_cell_margins(w_cell, top=40, bottom=20, left=30, right=30)
+
+            lines_data = _extract_styled_lines(cells[c_idx])
+            if not lines_data:
+                continue
+
+            if c_idx == 0:
+                # Left column: Nơi nhận (12pt Bold+Italic), recipients (11pt Regular hanging), Số eOffice (11pt Bold)
+                p_idx = 0
+                for segs in lines_data:
+                    if not segs:
+                        continue
+                    p = w_cell.paragraphs[0] if p_idx == 0 else w_cell.add_paragraph()
+                    p_idx += 1
+                    line_txt = "".join(s[0] for s in segs).strip()
+
+                    if re.match(r"^Nơi\s+nhận\s*:?", line_txt, re.IGNORECASE):
+                        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                        p.paragraph_format.space_before = Pt(0)
+                        p.paragraph_format.space_after = Pt(2)
+                        p.paragraph_format.line_spacing = 1.1
+                        _render_styled_line(p, segs, font_size=12, force_bold=True, force_italic=True)
+                    elif re.match(r"^Số\s+e?of", line_txt, re.IGNORECASE):
+                        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                        p.paragraph_format.space_before = Pt(4)
+                        p.paragraph_format.space_after = Pt(0)
+                        p.paragraph_format.line_spacing = 1.1
+                        _render_styled_line(p, segs, font_size=11, force_bold=True)
+                    else:
+                        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                        p.paragraph_format.space_before = Pt(0)
+                        p.paragraph_format.space_after = Pt(1)
+                        p.paragraph_format.line_spacing = 1.1
+                        if line_txt.startswith(("-", "+", "•")):
+                            p.paragraph_format.left_indent = Mm(5)
+                            p.paragraph_format.first_line_indent = Mm(-3)
+                        _render_styled_line(p, segs, font_size=11)
+            else:
+                # Right column: Signer title (13pt Bold CENTER), signing space, signer name (13pt Bold CENTER)
+                for l_idx, segs in enumerate(lines_data):
+                    p = w_cell.paragraphs[0] if l_idx == 0 else w_cell.add_paragraph()
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p.paragraph_format.space_before = Pt(0)
+                    p.paragraph_format.space_after = Pt(1.5)
+                    p.paragraph_format.line_spacing = 1.1
+                    if not segs:
+                        r = p.add_run("")
+                        _set_run_font(r, "Times New Roman", 13)
+                    else:
+                        _render_styled_line(p, segs, font_size=13)
+
+    spacer = doc.add_paragraph()
+    spacer.paragraph_format.space_before = Pt(0)
+    spacer.paragraph_format.space_after = Pt(4)
+
+
+def _render_layout_2col(doc: Document, table_tag: Tag) -> None:
+    """Dispatch borderless 2-column ND30/VNPT header or signature/Nơi nhận block."""
+    classes = table_tag.get("class") or []
+    raw_text = table_tag.get_text(" ", strip=True).upper()
+    is_header_nd30 = "header-nd30" in classes or (
+        "CỘNG HÒA XÃ HỘI" in raw_text or "CỘNG HOÀ XÃ HỘI" in raw_text or "ĐỘC LẬP" in raw_text
+    )
+    if is_header_nd30:
+        _render_header_nd30(doc, table_tag)
+    else:
+        _render_sign_nd30(doc, table_tag)
 
 
 def _render_html_table(doc: Document, table_tag: Tag) -> None:
@@ -265,6 +611,15 @@ def _render_html_table(doc: Document, table_tag: Tag) -> None:
     word_table.alignment = WD_TABLE_ALIGNMENT.CENTER
 
     for r_idx in range(num_rows):
+        trPr = word_table.rows[r_idx]._tr.get_or_add_trPr()
+        trPr.append(OxmlElement("w:cantSplit"))
+        row_has_th = any(
+            grid[r_idx][c] is not None and grid[r_idx][c]["is_header"]
+            for c in range(min(max_cols, len(grid[r_idx])))
+        )
+        if row_has_th and r_idx <= 1:
+            trPr.append(OxmlElement("w:tblHeader"))
+
         for c_idx in range(max_cols):
             if c_idx >= len(grid[r_idx]):
                 continue
@@ -286,13 +641,14 @@ def _render_html_table(doc: Document, table_tag: Tag) -> None:
             p = target_cell.paragraphs[0]
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.1
 
             if info["is_header"]:
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 _set_cell_shading(target_cell, "EEF2F6")
-                _render_html_cell_into_paragraph(p, info["tag"], bold=True, font_size=11)
+                _render_html_cell_into_paragraph(p, info["tag"], bold=True, font_size=12)
             else:
-                _render_html_cell_into_paragraph(p, info["tag"], bold=False, font_size=11)
+                _render_html_cell_into_paragraph(p, info["tag"], bold=False, font_size=12)
 
     spacer = doc.add_paragraph()
     spacer.paragraph_format.space_before = Pt(0)
@@ -305,7 +661,7 @@ def _merge_adjacent_html_tables(text: str) -> str:
 
     def _try_merge(match: re.Match) -> str:
         t1_html, t2_html = match.group(1), match.group(2)
-        if 'class="layout-2col"' in t1_html or 'class="layout-2col"' in t2_html:
+        if "layout-2col" in t1_html or "layout-2col" in t2_html:
             return match.group(0)
 
         s1 = BeautifulSoup(t1_html, "lxml").find("table")
@@ -360,17 +716,22 @@ def _render_markdown_table(doc: Document, table_lines: list[str]) -> None:
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
 
     for r_idx, row in enumerate(rows_data):
+        trPr = table.rows[r_idx]._tr.get_or_add_trPr()
+        trPr.append(OxmlElement("w:cantSplit"))
+        if r_idx == 0:
+            trPr.append(OxmlElement("w:tblHeader"))
         for c_idx, val in enumerate(row):
             cell = table.cell(r_idx, c_idx)
             _set_cell_margins(cell, top=50, bottom=50, left=80, right=80)
             p = cell.paragraphs[0]
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.1
             is_header = r_idx == 0
             if is_header:
                 _set_cell_shading(cell, "EEF2F6")
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            add_inline_content(p, val, base_bold=is_header, font_size=11)
+            add_inline_content(p, val, base_bold=is_header, font_size=12)
 
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
 
@@ -384,24 +745,32 @@ def export_markdown_to_docx(
     """Export structured Markdown + HTML tables + LaTeX math into a formatted .docx file."""
     doc = Document()
 
-    # Standard A4 page setup per Nghị định 30/2020/NĐ-CP & QĐ 255 VNPT
+    # Standard A4 page setup matching VNPT administrative Word templates (Top/Bottom/Right 2cm, Left 3cm)
     for section in doc.sections:
         section.page_width = Mm(210)
         section.page_height = Mm(297)
         section.top_margin = Mm(20)
         section.bottom_margin = Mm(20)
         section.left_margin = Mm(30)
-        section.right_margin = Mm(15)
-        _add_page_number_header(section)
+        section.right_margin = Mm(20)
+        _add_page_number_footer(section)
 
     normal_style = doc.styles["Normal"]
     normal_style.font.name = "Times New Roman"
-    normal_style.font.size = Pt(14)
+    normal_style.font.size = Pt(13)
+    norm_rPr = normal_style._element.get_or_add_rPr()
+    norm_rFonts = norm_rPr.find(qn("w:rFonts"))
+    if norm_rFonts is None:
+        norm_rFonts = OxmlElement("w:rFonts")
+        norm_rPr.insert(0, norm_rFonts)
+    norm_rFonts.set(qn("w:ascii"), "Times New Roman")
+    norm_rFonts.set(qn("w:hAnsi"), "Times New Roman")
+    norm_rFonts.set(qn("w:cs"), "Times New Roman")
 
     if include_original_images and image_paths:
         h = doc.add_heading("Hình ảnh gốc", level=1)
         for run in h.runs:
-            run.font.name = "Times New Roman"
+            _set_run_font(run, "Times New Roman", 14)
         for idx, img_path in enumerate(image_paths, start=1):
             if os.path.exists(img_path):
                 doc.add_paragraph(f"Ảnh {idx}: {os.path.basename(img_path)}")
@@ -479,35 +848,56 @@ def export_markdown_to_docx(
                 p = doc.add_paragraph()
                 p.paragraph_format.space_before = Pt(6)
                 p.paragraph_format.space_after = Pt(4)
+                p.paragraph_format.line_spacing = 1.15
                 if level == 1:
                     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    add_inline_content(p, title_text, base_bold=True, font_size=15)
-                elif level == 2:
                     add_inline_content(p, title_text, base_bold=True, font_size=14)
+                elif level == 2:
+                    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                    p.paragraph_format.first_line_indent = Mm(10)
+                    add_inline_content(p, title_text, base_bold=True, font_size=13)
                 else:
+                    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                    p.paragraph_format.first_line_indent = Mm(10)
                     add_inline_content(p, title_text, base_bold=True, font_size=13)
                 i += 1
                 continue
 
-            # Bullet list
-            bullet_match = re.match(r"^[-+*•]\s+(.+)$", line)
-            if bullet_match:
+            # Kính gửi line (centered 14pt per VNPT administrative templates)
+            if re.match(r"^(\*{0,3}|<[^>]+>)*Kính\s+gửi\s*:", line, re.IGNORECASE):
                 p = doc.add_paragraph()
-                p.paragraph_format.left_indent = Mm(6)
-                p.paragraph_format.first_line_indent = Mm(-4)
-                p.paragraph_format.space_before = Pt(1)
-                p.paragraph_format.space_after = Pt(2)
-                _add_run_styled(p, "- ", font_size=13)
-                add_inline_content(p, bullet_match.group(1), font_size=13)
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.paragraph_format.space_before = Pt(6)
+                p.paragraph_format.space_after = Pt(6)
+                p.paragraph_format.line_spacing = 1.2
+                add_inline_content(p, line, font_size=14)
                 i += 1
                 continue
 
-            # Regular paragraph (ND30: 14pt Times New Roman, 1.15 spacing)
+            # Bullet list (- , + , * , • )
+            bullet_match = re.match(r"^([-+*•])\s+(.+)$", line)
+            if bullet_match:
+                marker = "+" if bullet_match.group(1) == "+" else "-"
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                p.paragraph_format.left_indent = Mm(10)
+                p.paragraph_format.first_line_indent = Mm(-4)
+                p.paragraph_format.space_before = Pt(1.5)
+                p.paragraph_format.space_after = Pt(2)
+                p.paragraph_format.line_spacing = 1.15
+                _add_run_styled(p, f"{marker} ", font_size=13)
+                add_inline_content(p, bullet_match.group(2), font_size=13)
+                i += 1
+                continue
+
+            # Regular body paragraph (VNPT standard: 13pt Times New Roman, Justify, 1.0cm first-line indent, 1.15 spacing)
             p = doc.add_paragraph()
-            p.paragraph_format.space_before = Pt(3)
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.first_line_indent = Mm(10)
+            p.paragraph_format.space_before = Pt(2)
             p.paragraph_format.space_after = Pt(3)
             p.paragraph_format.line_spacing = 1.15
-            add_inline_content(p, line, font_size=14)
+            add_inline_content(p, line, font_size=13)
             i += 1
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)

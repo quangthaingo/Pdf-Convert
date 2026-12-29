@@ -18,20 +18,54 @@ TABLE_RULES = """
 - Mọi bảng biểu PHẢI xuất dưới dạng HTML `<table>` chuẩn (có `<tr>`, `<th>`, `<td>`).
 - Nếu bảng có ô gộp ngang hoặc gộp dọc, BẮT BUỘC dùng thuộc tính `colspan="..."` và `rowspan="..."` chính xác theo ảnh gốc.
 - Trong ô bảng có nhiều dòng hoặc gạch đầu dòng, dùng `<br>` để ngắt dòng trong `<td>`.
-- Giữ nguyên toàn bộ số liệu, tọa độ, mã trạm, đơn vị, ngày tháng chính xác tuyệt đối.
+- Giữ nguyên định dạng in đậm (`<b>`), in nghiêng (`<i>`), gạch chân (`<u>`) bên trong từng ô bảng đúng như văn bản gốc.
+- Giữ nguyên toàn bộ số liệu, tọa độ, mã trạm, cú pháp tin nhắn, đơn vị, ngày tháng chính xác tuyệt đối.
 """
 
 ADMIN_LAYOUT_RULES = """
-[QUY TẮC BỐ CỤC CHUẨN NGHỊ ĐỊNH 30/2020/NĐ-CP & PHỤ LỤC I - QĐ 255 VNPT]:
-- Phần Quốc hiệu / Tiêu ngữ ở đầu văn bản (cột trái: Cơ quan chủ quản, Cơ quan ban hành, Số ký hiệu, Trích yếu V/v nếu là công văn; cột phải: CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM, Độc lập – Tự do – Hạnh phúc, Địa danh ngày tháng năm) BẮT BUỘC bọc trong:
-  `<table class="layout-2col header-nd30"><tr><td>...cột trái...</td><td>...cột phải...</td></tr></table>`
-  (cơ quan chủ quản dùng chữ thường không đậm, cơ quan ban hành dùng `<b>`, Quốc hiệu và Tiêu ngữ dùng `<b>`, Địa danh ngày tháng dùng `<i>`, `<br>` để xuống dòng).
-- Phần cuối văn bản (cột trái: `<i><b>Nơi nhận:</b></i><br>- ...`; cột phải: Chức vụ ký `<b>...</b><br><br><br><b>Họ tên</b>`) BẮT BUỘC bọc trong:
-  `<table class="layout-2col sign-nd30"><tr><td>...</td><td>...</td></tr></table>`.
-- Tên loại văn bản chính (ví dụ: `BÁO CÁO`, `QUYẾT ĐỊNH`, `THÔNG BÁO`, `PHỤ LỤC`) dùng `# ` (căn giữa, in hoa, đậm).
-- Trích yếu dưới tên loại văn bản dùng `**...**` (hoặc `*...*` nếu in nghiêng).
-- Các mục lớn (`I.`, `II.`, `1.`, `2.1.`) giữ nguyên đánh số và in đậm đúng theo văn bản gốc.
-- Chuẩn hóa các ký hiệu đầu dòng đặc biệt: dấu chấm/vuông/hoa thị lạ (``) đổi thành `- ` hoặc `+ `; giữ nguyên dấu tích `✓` nếu nằm trong bảng tiêu chí.
+[QUY TẮC BỐ CỤC & ĐỊNH DẠNG CHUẨN NGHỊ ĐỊNH 30/2020/NĐ-CP & MẪU VĂN BẢN VNPT]:
+1. **Phần đầu văn bản (Quốc hiệu, Tiêu ngữ, Cơ quan ban hành, Số/Ký hiệu, Trích yếu, Địa danh ngày tháng)** BẮT BUỘC bọc trong bảng 2 hàng × 2 cột:
+   ```html
+   <table class="layout-2col header-nd30">
+     <tr>
+       <td>TẬP ĐOÀN<br>BƯU CHÍNH VIỄN THÔNG<br>VIỆT NAM<br><b>TỔNG CÔNG TY<br>DỊCH VỤ VIỄN THÔNG</b></td>
+       <td><b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br><b>Độc lập - Tự do - Hạnh phúc</b></td>
+     </tr>
+     <tr>
+       <td>Số: .../VNPT VNP-...<br>V/v: ...</td>
+       <td><i>Hà Nội, ngày ... tháng ... năm ...</i></td>
+     </tr>
+   </table>
+   ```
+   - Cơ quan chủ quản: chữ IN HOA, thường (KHÔNG đậm).
+   - Cơ quan ban hành: chữ IN HOA, in đậm `<b>...</b>`.
+   - Quốc hiệu (`CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM`) và Tiêu ngữ (`Độc lập - Tự do - Hạnh phúc`): in đậm `<b>...</b>`.
+   - `Số: ...` và `V/v: ...`: chữ thường (không đậm, không nghiêng), giữ đúng nguyên văn.
+   - Địa danh, ngày tháng năm: in nghiêng `<i>...</i>` (không đậm).
+   - Nếu là văn bản có tên loại riêng (QUYẾT ĐỊNH, THÔNG BÁO, BÁO CÁO, TỜ TRÌNH, PHỤ LỤC) thì hàng 2 cột trái chỉ ghi `Số: ...`, còn tên loại văn bản đặt bên dưới bảng bằng `# TÊN LOẠI VĂN BẢN` và trích yếu ở dòng ngay dưới bằng `**...**`.
+
+2. **Dòng Kính gửi:** Giữ nguyên dòng bắt đầu bằng `Kính gửi: ...` đứng riêng một đoạn (không in đậm nếu bản gốc không đậm).
+
+3. **Định dạng in đậm, in nghiêng, gạch chân trong thân văn bản:**
+   - PHẢI bảo toàn chính xác định dạng của văn bản gốc:
+     - In đậm: `**nội dung**`
+     - In nghiêng: `*nội dung*`
+     - Vừa in đậm vừa in nghiêng: `***nội dung***`
+     - Gạch chân: `<u>nội dung</u>` (có thể kết hợp `<u>**Lưu ý:**</u>`, `<u>*Ví dụ:*</u>`)
+   - Các mục lớn (`I.`, `II.`, `1.`, `1.1.`, `2.`, tiêu đề mục) giữ nguyên đánh số và in đậm đúng theo bản gốc.
+   - Chuẩn hóa các ký hiệu đầu dòng đặc biệt (``, `▪`, ``) thành `- ` hoặc `+ `; giữ nguyên dấu tích `✓` nếu nằm trong bảng tiêu chí.
+
+4. **Phần chân trang / Nơi nhận và Chữ ký ở cuối văn bản** BẮT BUỘC bọc trong bảng 1 hàng × 2 cột:
+   ```html
+   <table class="layout-2col sign-nd30">
+     <tr>
+       <td><b><i>Nơi nhận:</i></b><br>- Như trên;<br>- ... (để b/c);<br>- ... (để p/h);<br>- Lưu: VT, ...<br><b>Số eOffice: .../VBĐT.</b></td>
+       <td><b>TUQ. TỔNG GIÁM ĐỐC</b><br><b>KT. GIÁM ĐỐC ...</b><br><b>PHÓ GIÁM ĐỐC</b><br><br><br><br><b>Họ và Tên</b></td>
+     </tr>
+   </table>
+   ```
+   - Cột trái: `<b><i>Nơi nhận:</i></b>` (đậm + nghiêng), mỗi nơi nhận một dòng bắt đầu bằng `- ` (chữ thường), nếu văn bản gốc có dòng `Số eOffice: ...` ở dưới cùng cột trái thì giữ nguyên và bọc trong `<b>...</b>` (chỉ bỏ dòng footer hệ thống dài `ID: ... – Hệ thống Quản lý văn bản...`).
+   - Cột phải: chức danh ký và họ tên người ký in đậm `<b>...</b>`, ngăn cách nhau bằng `<br><br><br><br>`.
 """
 
 MATH_RULES = """

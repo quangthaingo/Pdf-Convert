@@ -12,6 +12,9 @@ VNPT_BLUE = "#0066B3"
 VNPT_LIGHT_BLUE = "#00A1E4"
 VNPT_DARK_BLUE = "#004B87"
 
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VNPT_LOGO_PATH = os.path.join(_PROJECT_ROOT, "static", "logo-vnpt.png")
+
 _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -35,7 +38,34 @@ def _load_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def create_vnpt_logo_badge(badge_size: int) -> Image.Image:
-    """Render a crisp, 4x-supersampled VNPT logo badge (white rounded square + blue VNPT emblem & text)."""
+    """Render a crisp VNPT logo badge using the official static/logo-vnpt.png (with procedural fallback)."""
+    if os.path.exists(VNPT_LOGO_PATH):
+        scale = 2
+        s = badge_size * scale
+        badge = Image.new("RGBA", (s, s), (255, 255, 255, 0))
+        draw = ImageDraw.Draw(badge)
+        pad = int(s * 0.04)
+        radius = int(s * 0.22)
+        border_w = max(2, int(s * 0.025))
+        draw.rounded_rectangle(
+            [pad, pad, s - pad, s - pad],
+            radius=radius,
+            fill=(255, 255, 255, 255),
+            outline=VNPT_BLUE,
+            width=border_w,
+        )
+
+        src = Image.open(VNPT_LOGO_PATH).convert("RGBA")
+        bbox = src.getbbox()
+        if bbox:
+            src = src.crop(bbox)
+        inner_max = int(s * 0.78)
+        src.thumbnail((inner_max, inner_max), Image.Resampling.LANCZOS)
+        ox = (s - src.width) // 2
+        oy = (s - src.height) // 2
+        badge.alpha_composite(src, (ox, oy))
+        return badge.resize((badge_size, badge_size), Image.Resampling.LANCZOS)
+
     scale = 4
     s = badge_size * scale
     img = Image.new("RGBA", (s, s), (255, 255, 255, 0))

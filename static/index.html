@@ -71,6 +71,7 @@
               <span class="u039-pill" aria-hidden="true"></span>
               <button class="u039-tab" type="button" role="tab" aria-selected="true" data-tab="pdf">PDF sang Word</button>
               <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="images">Ảnh sang Word</button>
+              <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="qrcode">Tạo QRCode</button>
             </div>
           </div>
 
@@ -88,10 +89,59 @@
             <ul class="u032-list" id="fileList" aria-live="polite"></ul>
             <div class="thumb-strip" id="thumbStrip" hidden></div>
           </div>
+
+          <!-- QRCode Generator Form (visible in Tạo QRCode tab) -->
+          <div class="qr-form" id="qrInputPanel" hidden>
+            <div class="field">
+              <label for="qrContentInput">Đường link hoặc nội dung cần tạo QRCode</label>
+              <textarea id="qrContentInput" class="qr-textarea" rows="3" placeholder="Dán đường link vào đây (VD: https://vnpt.com.vn/goi-cuoc/...)"></textarea>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="qrLogoMode">Logo ở giữa mã QR</label>
+                <select id="qrLogoMode">
+                  <option value="vnpt" selected>Logo VNPT (Mặc định)</option>
+                  <option value="custom">Tải logo riêng lên</option>
+                  <option value="none">Không chèn logo</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="qrColor">Màu mã QRCode</label>
+                <select id="qrColor">
+                  <option value="#0066B3" selected>Xanh VNPT (#0066B3)</option>
+                  <option value="#0F172A">Đen chuẩn (#0F172A)</option>
+                  <option value="#003B73">Xanh đậm (#003B73)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field" id="qrCustomLogoWrap" hidden>
+              <label for="qrCustomLogoInput">Chọn ảnh logo riêng (PNG / JPG)</label>
+              <input type="file" id="qrCustomLogoInput" accept="image/png,image/jpeg,image/webp" class="qr-file-input" />
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="qrSize">Độ phân giải ảnh PNG</label>
+                <select id="qrSize">
+                  <option value="512">512 × 512 px (Nhẹ)</option>
+                  <option value="1024" selected>1024 × 1024 px (Khuyên dùng)</option>
+                  <option value="2048">2048 × 2048 px (In ấn sắc nét)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="qrCaptionInput">Chú thích dưới mã QR (tùy chọn)</label>
+                <input type="text" id="qrCaptionInput" class="qr-text-input" placeholder="VD: Quét mã để đăng ký..." />
+              </div>
+            </div>
+
+            <button type="button" class="primary-cta" id="generateQrBtn">Tạo mã QRCode</button>
+          </div>
         </div>
 
         <!-- Settings & Convert CTA -->
-        <div class="card">
+        <div class="card" id="ocrSettingsCard">
           <h2 class="card-title">
             <span>Cấu hình trích xuất</span>
             <button type="button" class="btn-ghost" id="pasteBtn" title="Dán ảnh từ Clipboard (Ctrl+V)">Dán ảnh (Ctrl+V)</button>
@@ -153,7 +203,7 @@
 
       <!-- Right Column: Preview, Editor & Export -->
       <section class="right-col">
-        <div class="card">
+        <div class="card" id="ocrPreviewCard">
           <div class="preview-header">
             <h2 class="card-title" style="margin:0;">Kết quả trích xuất &amp; Xem trước</h2>
             <div class="preview-actions">
@@ -186,6 +236,37 @@
                 <span class="u004-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4"/></svg><span>Đã tải xong!</span></span>
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- QRCode Preview & Download Card -->
+        <div class="card" id="qrPreviewCard" hidden>
+          <div class="preview-header">
+            <h2 class="card-title" style="margin:0;">Mã QRCode &amp; Xem trước</h2>
+            <div class="preview-actions">
+              <button type="button" class="btn-ghost" id="copyQrBtn" disabled>Sao chép ảnh</button>
+            </div>
+          </div>
+
+          <div class="qr-preview-stage" id="qrPreviewStage">
+            <div class="qr-empty" id="qrEmptyState">
+              <div class="qr-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h1M20 14h1"></path>
+                </svg>
+              </div>
+              <p>Nhập đường link ở cột bên trái rồi bấm <strong>Tạo mã QRCode</strong>.<br/>Mã QR chuẩn quét nhanh (sửa lỗi 30%) có chèn <strong>logo VNPT</strong> ở giữa sẽ hiển thị tại đây.</p>
+            </div>
+            <img id="qrPreviewImg" class="qr-preview-img" alt="Mã QRCode có logo VNPT" hidden />
+            <div class="qr-meta-url" id="qrMetaUrl" hidden></div>
+          </div>
+
+          <div class="export-bar">
+            <span style="font-size:12.5px;color:var(--ux-ink-3);">Mức sửa lỗi High (30%) · Quét nhạy trên Zalo, Camera &amp; mọi máy quét</span>
+            <button type="button" class="primary-cta qr-download-btn" id="downloadQrBtn" disabled>Tải ảnh QR (.png)</button>
           </div>
         </div>
       </section>

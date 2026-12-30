@@ -58,6 +58,27 @@
   const exportDocxBtn = document.getElementById("exportDocxBtn");
   const toastZone = document.getElementById("toastZone");
 
+  // QRCode DOM refs
+  const ocrSettingsCard = document.getElementById("ocrSettingsCard");
+  const ocrPreviewCard = document.getElementById("ocrPreviewCard");
+  const qrInputPanel = document.getElementById("qrInputPanel");
+  const qrPreviewCard = document.getElementById("qrPreviewCard");
+  const qrContentInput = document.getElementById("qrContentInput");
+  const qrLogoMode = document.getElementById("qrLogoMode");
+  const qrCustomLogoWrap = document.getElementById("qrCustomLogoWrap");
+  const qrCustomLogoInput = document.getElementById("qrCustomLogoInput");
+  const qrColor = document.getElementById("qrColor");
+  const qrSize = document.getElementById("qrSize");
+  const qrCaptionInput = document.getElementById("qrCaptionInput");
+  const generateQrBtn = document.getElementById("generateQrBtn");
+  const qrEmptyState = document.getElementById("qrEmptyState");
+  const qrPreviewImg = document.getElementById("qrPreviewImg");
+  const qrMetaUrl = document.getElementById("qrMetaUrl");
+  const downloadQrBtn = document.getElementById("downloadQrBtn");
+  const copyQrBtn = document.getElementById("copyQrBtn");
+  let currentQrBlob = null;
+  let currentQrObjectUrl = null;
+
   // =========================================================
   // #070 Stacking Toasts
   // =========================================================
@@ -129,12 +150,25 @@
 
   function switchMode(newMode) {
     state.mode = newMode;
-    modeTabs.forEach((t, idx) => {
+    modeTabs.forEach((t) => {
       const selected = t.dataset.tab === newMode;
       t.setAttribute("aria-selected", String(selected));
       t.tabIndex = selected ? 0 : -1;
       if (selected) movePill(t, true);
     });
+
+    const isQr = newMode === "qrcode";
+    dropzoneRoot.hidden = isQr;
+    ocrSettingsCard.hidden = isQr;
+    progressPanel.hidden = isQr;
+    ocrPreviewCard.hidden = isQr;
+    qrInputPanel.hidden = !isQr;
+    qrPreviewCard.hidden = !isQr;
+
+    if (isQr) {
+      setTimeout(() => qrContentInput.focus(), 50);
+      return;
+    }
 
     if (newMode === "pdf") {
       fileInput.accept = ".pdf";
@@ -596,6 +630,106 @@
       exportBtnRoot.dataset.state = "idle";
       exportDocxBtn.disabled = false;
       showToast("err", "Lỗi xuất .docx", err.message);
+    }
+  });
+
+  // =========================================================
+  // QRCode Generator (Logo VNPT)
+  // =========================================================
+  qrLogoMode.addEventListener("change", () => {
+    qrCustomLogoWrap.hidden = qrLogoMode.value !== "custom";
+  });
+
+  async function handleGenerateQr() {
+    const content = qrContentInput.value.trim();
+    if (!content) {
+      showToast("warn", "Chưa có đường link", "Vui lòng nhập hoặc dán link cần tạo mã QRCode.");
+      qrContentInput.focus();
+      return;
+    }
+    if (qrLogoMode.value === "custom" && (!qrCustomLogoInput.files || !qrCustomLogoInput.files[0])) {
+      showToast("warn", "Chưa chọn ảnh logo", "Vui lòng chọn tệp logo hoặc chuyển về Logo VNPT mặc định.");
+      return;
+    }
+
+    generateQrBtn.disabled = true;
+    const origText = generateQrBtn.textContent;
+    generateQrBtn.textContent = "Đang tạo mã QRCode...";
+
+    try {
+      const form = new FormData();
+      form.append("content", content);
+      form.append("size", qrSize.value);
+      form.append("fg_color", qrColor.value);
+      form.append("logo_mode", qrLogoMode.value);
+      form.append("caption", qrCaptionInput.value.trim());
+      if (qrLogoMode.value === "custom" && qrCustomLogoInput.files[0]) {
+        form.append("custom_logo", qrCustomLogoInput.files[0]);
+      }
+
+      const res = await fetch("/api/qrcode/generate", {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "Không thể tạo mã QRCode");
+      }
+
+      const blob = await res.blob();
+      if (currentQrObjectUrl) URL.revokeObjectURL(currentQrObjectUrl);
+      currentQrBlob = blob;
+      currentQrObjectUrl = URL.createObjectURL(blob);
+
+      qrPreviewImg.src = currentQrObjectUrl;
+      qrPreviewImg.hidden = false;
+      qrEmptyState.hidden = true;
+      qrMetaUrl.textContent = content;
+      qrMetaUrl.hidden = false;
+      downloadQrBtn.disabled = false;
+      copyQrBtn.disabled = false;
+
+      showToast("ok", "Tạo QRCode thành công", "Đã chèn logo vào giữa mã QR, sẵn sàng quét & tải về.");
+    } catch (err) {
+      showToast("err", "Lỗi tạo QRCode", err.message);
+    } finally {
+      generateQrBtn.disabled = false;
+      generateQrBtn.textContent = origText;
+    }
+  }
+
+  generateQrBtn.addEventListener("click", handleGenerateQr);
+  qrContentInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleGenerateQr();
+    }
+  });
+
+  downloadQrBtn.addEventListener("click", () => {
+    if (!currentQrBlob) return;
+    const url = URL.createObjectURL(currentQrBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "vnpt_qrcode.png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("ok", "Đã tải ảnh QRCode", "Lưu thành công tệp vnpt_qrcode.png");
+  });
+
+  copyQrBtn.addEventListener("click", async () => {
+    if (!currentQrBlob) return;
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": currentQrBlob })]);
+        showToast("ok", "Đã sao chép ảnh QR", "Bạn có thể dán (Ctrl+V) trực tiếp vào Word, Zalo hoặc Email.");
+      } else {
+        throw new Error("Trình duyệt không hỗ trợ sao chép ảnh trực tiếp.");
+      }
+    } catch (err) {
+      showToast("warn", "Không sao chép được ảnh", "Hãy dùng nút Tải ảnh QR (.png) bên dưới.");
     }
   });
 

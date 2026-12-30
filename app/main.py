@@ -10,13 +10,14 @@ from typing import Optional
 
 from dotenv import load_dotenv, set_key
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.docx_exporter import export_markdown_to_docx
 from app.pdf_processor import convert_images_with_gemini, convert_pdf_with_gemini
 from app.prompts import PromptMode
+from app.qr_generator import generate_qr_png
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(PROJECT_ROOT, "static")
@@ -297,4 +298,37 @@ async def export_docx(payload: ExportDocxPayload):
         path=out_path,
         filename=out_name,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+
+
+@app.post("/api/qrcode/generate")
+async def generate_qrcode_api(
+    content: str = Form(...),
+    size: int = Form(1024),
+    fg_color: str = Form("#0066B3"),
+    logo_mode: str = Form("vnpt"),
+    caption: str = Form(""),
+    custom_logo: Optional[UploadFile] = File(None),
+):
+    custom_bytes: Optional[bytes] = None
+    if logo_mode == "custom" and custom_logo is not None:
+        custom_bytes = await custom_logo.read()
+    try:
+        png_bytes = generate_qr_png(
+            content=content,
+            size=size,
+            fg_color=fg_color,
+            logo_mode=logo_mode,
+            custom_logo_bytes=custom_bytes,
+            caption=caption,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tạo mã QRCode: {exc}") from exc
+
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Content-Disposition": 'inline; filename="vnpt_qrcode.png"'},
     )

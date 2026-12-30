@@ -10,3 +10,4 @@ pillow>=11.0.0
 latex2mathml>=3.77.0
 python-dotenv>=1.0.1
 pydantic>=2.10.0
+qrcode>=8.0

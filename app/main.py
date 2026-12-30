@@ -74,6 +74,11 @@ async def serve_index():
         return HTMLResponse(content=f.read())
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_favicon():
+    return FileResponse(os.path.join(STATIC_DIR, "favicon.ico"), media_type="image/x-icon")
+
+
 @app.get("/api/config")
 async def get_config():
     key = os.getenv("GEMINI_API_KEY", "").strip()

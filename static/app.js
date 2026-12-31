@@ -79,6 +79,23 @@
   let currentQrBlob = null;
   let currentQrObjectUrl = null;
 
+  // URL Shortener DOM refs
+  const shortenInputPanel = document.getElementById("shortenInputPanel");
+  const shortenPreviewCard = document.getElementById("shortenPreviewCard");
+  const shortenUrlInput = document.getElementById("shortenUrlInput");
+  const shortenAliasInput = document.getElementById("shortenAliasInput");
+  const shortenTitleInput = document.getElementById("shortenTitleInput");
+  const shortenBtn = document.getElementById("shortenBtn");
+  const shortenResultBox = document.getElementById("shortenResultBox");
+  const shortenResultLink = document.getElementById("shortenResultLink");
+  const shortenResultOrig = document.getElementById("shortenResultOrig");
+  const copyShortenBtn = document.getElementById("copyShortenBtn");
+  const makeQrFromShortenBtn = document.getElementById("makeQrFromShortenBtn");
+  const openShortenLinkBtn = document.getElementById("openShortenLinkBtn");
+  const refreshShortenBtn = document.getElementById("refreshShortenBtn");
+  const shortenList = document.getElementById("shortenList");
+  let lastShortened = null;
+
   // =========================================================
   // #070 Stacking Toasts
   // =========================================================
@@ -158,15 +175,27 @@
     });
 
     const isQr = newMode === "qrcode";
-    dropzoneRoot.hidden = isQr;
-    ocrSettingsCard.hidden = isQr;
-    progressPanel.hidden = isQr;
-    ocrPreviewCard.hidden = isQr;
+    const isShorten = newMode === "shorten";
+    const isOcr = !isQr && !isShorten;
+
+    dropzoneRoot.hidden = !isOcr;
+    ocrSettingsCard.hidden = !isOcr;
+    progressPanel.hidden = !isOcr;
+    ocrPreviewCard.hidden = !isOcr;
+
     qrInputPanel.hidden = !isQr;
     qrPreviewCard.hidden = !isQr;
 
+    shortenInputPanel.hidden = !isShorten;
+    shortenPreviewCard.hidden = !isShorten;
+
     if (isQr) {
       setTimeout(() => qrContentInput.focus(), 50);
+      return;
+    }
+    if (isShorten) {
+      loadShortLinks();
+      setTimeout(() => shortenUrlInput.focus(), 50);
       return;
     }
 
@@ -732,6 +761,175 @@
       showToast("warn", "Không sao chép được ảnh", "Hãy dùng nút Tải ảnh QR (.png) bên dưới.");
     }
   });
+
+  // =========================================================
+  // URL Shortener (Firestore Persistent)
+  // =========================================================
+  function openQrWithLink(shortUrl, title) {
+    qrContentInput.value = shortUrl;
+    if (title) qrCaptionInput.value = title;
+    switchMode("qrcode");
+    handleGenerateQr();
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("ok", "Đã sao chép", label || text);
+    } catch {
+      showToast("warn", "Không thể sao chép tự động", "Hãy bôi đen và nhấn Ctrl+C.");
+    }
+  }
+
+  function renderShortLinks(items) {
+    shortenList.innerHTML = "";
+    if (!items || !items.length) {
+      shortenList.innerHTML =
+        '<p style="color:var(--ux-ink-3);font-size:13px;margin:8px 0;">Chưa có link rút gọn nào. Nhập link ở cột bên trái để bắt đầu.</p>';
+      return;
+    }
+    items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "shorten-item";
+
+      const info = document.createElement("div");
+      info.className = "shorten-item-info";
+
+      if (item.title) {
+        const titleEl = document.createElement("div");
+        titleEl.className = "shorten-item-title";
+        titleEl.textContent = item.title;
+        info.appendChild(titleEl);
+      }
+
+      const shortA = document.createElement("a");
+      shortA.className = "shorten-item-short";
+      shortA.href = item.short_url;
+      shortA.target = "_blank";
+      shortA.rel = "noopener noreferrer";
+      shortA.textContent = item.short_url;
+      info.appendChild(shortA);
+
+      const origEl = document.createElement("div");
+      origEl.className = "shorten-item-orig";
+      origEl.textContent = item.url;
+      info.appendChild(origEl);
+
+      const actions = document.createElement("div");
+      actions.className = "shorten-item-actions";
+
+      const clicks = document.createElement("span");
+      clicks.className = "shorten-clicks";
+      clicks.textContent = `${item.clicks || 0} lượt`;
+      actions.appendChild(clicks);
+
+      const btnCopy = document.createElement("button");
+      btnCopy.type = "button";
+      btnCopy.className = "btn-ghost";
+      btnCopy.textContent = "Copy";
+      btnCopy.addEventListener("click", () => copyText(item.short_url, item.short_url));
+      actions.appendChild(btnCopy);
+
+      const btnQr = document.createElement("button");
+      btnQr.type = "button";
+      btnQr.className = "btn-ghost";
+      btnQr.textContent = "QR";
+      btnQr.title = "Tạo mã QRCode VNPT từ link này";
+      btnQr.addEventListener("click", () => openQrWithLink(item.short_url, item.title || ""));
+      actions.appendChild(btnQr);
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-ghost";
+      btnDel.textContent = "Xóa";
+      btnDel.addEventListener("click", async () => {
+        try {
+          const res = await fetch(`/api/shorten/${encodeURIComponent(item.code)}`, { method: "DELETE" });
+          if (!res.ok) throw new Error("Không xóa được link.");
+          showToast("ok", "Đã xóa link rút gọn", `/s/${item.code}`);
+          loadShortLinks();
+        } catch (err) {
+          showToast("err", "Lỗi xóa link", err.message);
+        }
+      });
+      actions.appendChild(btnDel);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      shortenList.appendChild(row);
+    });
+  }
+
+  async function loadShortLinks() {
+    try {
+      const res = await fetch("/api/shorten/list");
+      if (!res.ok) return;
+      const data = await res.json();
+      renderShortLinks(data.items || []);
+    } catch {
+      // Ignore transient network errors
+    }
+  }
+
+  async function handleShortenUrl() {
+    const url = shortenUrlInput.value.trim();
+    if (!url) {
+      showToast("warn", "Chưa có đường link", "Vui lòng dán đường link gốc cần rút gọn.");
+      shortenUrlInput.focus();
+      return;
+    }
+
+    shortenBtn.disabled = true;
+    const origLabel = shortenBtn.textContent;
+    shortenBtn.textContent = "Đang rút gọn...";
+
+    try {
+      const res = await fetch("/api/shorten", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          custom_code: shortenAliasInput.value.trim(),
+          title: shortenTitleInput.value.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Rút gọn link thất bại");
+      }
+
+      lastShortened = data;
+      shortenResultLink.href = data.short_url;
+      shortenResultLink.textContent = data.short_url;
+      shortenResultOrig.textContent = `Link gốc: ${data.url}`;
+      openShortenLinkBtn.href = data.short_url;
+      shortenResultBox.hidden = false;
+
+      shortenAliasInput.value = "";
+      showToast("ok", "Rút gọn link thành công", data.short_url);
+      loadShortLinks();
+    } catch (err) {
+      showToast("err", "Lỗi rút gọn link", err.message);
+    } finally {
+      shortenBtn.disabled = false;
+      shortenBtn.textContent = origLabel;
+    }
+  }
+
+  shortenBtn.addEventListener("click", handleShortenUrl);
+  shortenUrlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleShortenUrl();
+    }
+  });
+  copyShortenBtn.addEventListener("click", () => {
+    if (lastShortened) copyText(lastShortened.short_url, lastShortened.short_url);
+  });
+  makeQrFromShortenBtn.addEventListener("click", () => {
+    if (lastShortened) openQrWithLink(lastShortened.short_url, lastShortened.title || "");
+  });
+  refreshShortenBtn.addEventListener("click", loadShortLinks);
 
   loadConfig();
 })();

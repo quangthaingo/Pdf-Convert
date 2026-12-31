@@ -9,8 +9,8 @@ import uuid
 from typing import Optional
 
 from dotenv import load_dotenv, set_key
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -18,6 +18,13 @@ from app.docx_exporter import export_markdown_to_docx
 from app.pdf_processor import convert_images_with_gemini, convert_pdf_with_gemini
 from app.prompts import PromptMode
 from app.qr_generator import generate_qr_png
+from app.url_shortener import (
+    create_short_link,
+    delete_short_link,
+    get_short_link,
+    increment_clicks,
+    list_short_links,
+)
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(PROJECT_ROOT, "static")
@@ -337,3 +344,58 @@ async def generate_qrcode_api(
         media_type="image/png",
         headers={"Content-Disposition": 'inline; filename="vnpt_qrcode.png"'},
     )
+
+
+class ShortenUrlPayload(BaseModel):
+    url: str
+    custom_code: str = ""
+    title: str = ""
+
+
+def _build_short_url(request: Request, code: str) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}/s/{code}"
+
+
+@app.post("/api/shorten")
+async def shorten_url_api(payload: ShortenUrlPayload, request: Request):
+    try:
+        record = create_short_link(
+            raw_url=payload.url,
+            custom_code=payload.custom_code,
+            title=payload.title,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi rút gọn link: {exc}") from exc
+
+    return {**record, "short_url": _build_short_url(request, record["code"])}
+
+
+@app.get("/api/shorten/list")
+async def list_short_links_api(request: Request):
+    items = list_short_links(limit=25)
+    return {
+        "items": [{**item, "short_url": _build_short_url(request, item["code"])} for item in items]
+    }
+
+
+@app.delete("/api/shorten/{code}")
+async def delete_short_link_api(code: str):
+    ok = delete_short_link(code)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy link rút gọn.")
+    return {"ok": True}
+
+
+@app.get("/s/{code}")
+async def redirect_short_link(code: str):
+    record = get_short_link(code)
+    if not record or not record.get("url"):
+        raise HTTPException(status_code=404, detail="Link rút gọn không tồn tại hoặc đã bị xóa.")
+    threading.Thread(target=increment_clicks, args=(code,), daemon=True).start()
+    return RedirectResponse(url=record["url"], status_code=302)

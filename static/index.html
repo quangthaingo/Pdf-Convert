@@ -74,6 +74,7 @@
               <button class="u039-tab" type="button" role="tab" aria-selected="true" data-tab="pdf">PDF sang Word</button>
               <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="images">Ảnh sang Word</button>
               <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="qrcode">Tạo QRCode</button>
+              <button class="u039-tab" type="button" role="tab" aria-selected="false" data-tab="shorten">Rút gọn link</button>
             </div>
           </div>
 
@@ -139,6 +140,27 @@
             </div>
 
             <button type="button" class="primary-cta" id="generateQrBtn">Tạo mã QRCode</button>
+          </div>
+
+          <!-- URL Shortener Form (visible in Rút gọn link tab) -->
+          <div class="qr-form" id="shortenInputPanel" hidden>
+            <div class="field">
+              <label for="shortenUrlInput">Đường link gốc cần rút gọn</label>
+              <textarea id="shortenUrlInput" class="qr-textarea" rows="3" placeholder="Dán đường link dài vào đây (VD: https://drive.google.com/drive/folders/...)"></textarea>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="shortenAliasInput">Đuôi rút gọn tùy chỉnh (tùy chọn)</label>
+                <input type="text" id="shortenAliasInput" class="qr-text-input" placeholder="VD: vnpt-2026 (để trống sẽ tự tạo)" />
+              </div>
+              <div class="field">
+                <label for="shortenTitleInput">Tên chiến dịch / ghi chú (tùy chọn)</label>
+                <input type="text" id="shortenTitleInput" class="qr-text-input" placeholder="VD: Ưu đãi VNPT Money 2026" />
+              </div>
+            </div>
+
+            <button type="button" class="primary-cta" id="shortenBtn">Rút gọn link ngay</button>
           </div>
         </div>
 
@@ -269,6 +291,34 @@
           <div class="export-bar">
             <span style="font-size:12.5px;color:var(--ux-ink-3);">Mức sửa lỗi High (30%) · Quét nhạy trên Zalo, Camera &amp; mọi máy quét</span>
             <button type="button" class="primary-cta qr-download-btn" id="downloadQrBtn" disabled>Tải ảnh QR (.png)</button>
+          </div>
+        </div>
+
+        <!-- URL Shortener Result & Recent Links Card -->
+        <div class="card" id="shortenPreviewCard" hidden>
+          <div class="preview-header">
+            <h2 class="card-title" style="margin:0;">Link rút gọn &amp; Danh sách đã tạo</h2>
+            <div class="preview-actions">
+              <button type="button" class="btn-ghost" id="refreshShortenBtn">Làm mới</button>
+            </div>
+          </div>
+
+          <div class="shorten-result" id="shortenResultBox" hidden>
+            <div class="shorten-result-label">Link rút gọn vừa tạo (lưu bền vững trên Cloud)</div>
+            <a href="#" target="_blank" rel="noopener noreferrer" class="shorten-result-link" id="shortenResultLink"></a>
+            <div class="shorten-result-orig" id="shortenResultOrig"></div>
+            <div class="shorten-result-actions">
+              <button type="button" class="btn-pill" id="copyShortenBtn">Sao chép link</button>
+              <button type="button" class="btn-ghost" id="makeQrFromShortenBtn">Tạo QRCode VNPT</button>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="btn-ghost" id="openShortenLinkBtn" style="display:inline-flex;align-items:center;text-decoration:none;">Mở thử ↗</a>
+            </div>
+          </div>
+
+          <div class="shorten-list-wrap">
+            <div class="shorten-list-head">Các link đã rút gọn gần đây</div>
+            <div class="shorten-list" id="shortenList">
+              <p style="color:var(--ux-ink-3);font-size:13px;margin:8px 0;">Chưa có link rút gọn nào. Nhập link ở cột bên trái để bắt đầu.</p>
+            </div>
           </div>
         </div>
       </section>
